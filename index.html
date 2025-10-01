@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>로드셀 영상 제어</title>
+<style>
+  body {
+    margin: 0;
+    background: black;
+    overflow: hidden;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+  }
+
+  video {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;             /* 화면 가득 채움 */
+    object-position: bottom center;/* 잘릴 때 상단부터 잘림 */
+    display: none;
+  }
+
+  #connectBtn {
+    position: absolute;
+    top: 20px;              /* 상단 배치 */
+    left: 50%;              /* 가운데 정렬 */
+    transform: translateX(-50%);
+    z-index: 10;
+    padding: 15px 20px;
+    font-size: 16px;
+    border-radius: 10px;
+    border: none;
+    background: rgba(255,255,255,0.8);
+    cursor: pointer;
+  }
+</style>
+</head>
+<body>
+
+<!-- 영상 A (기본 반복 재생) -->
+<video id="videoA" autoplay loop muted playsinline>
+  <source src="videoA.mp4" type="video/mp4">
+</video>
+
+<!-- 영상 B (조건 충족 시 1회 재생) -->
+<video id="videoB" muted playsinline>
+  <source src="videoB.mp4" type="video/mp4">
+</video>
+
+<button id="connectBtn">센서 연결</button>
+
+<script>
+let videoA = document.getElementById("videoA");
+let videoB = document.getElementById("videoB");
+let connectBtn = document.getElementById("connectBtn");
+let lastState = "idle";  // idle = 0 근처, pulled = 당긴 상태
+
+// 초기 상태: 영상 A 표시
+videoA.style.display = "block";
+
+async function connectBLE(){
+  try{
+    let device = await navigator.bluetooth.requestDevice({
+      filters:[{name:"ESP32-Loadcell"}],
+      optionalServices:["6e400001-b5a3-f393-e0a9-e50e24dcca9e"]
+    });
+
+    let server = await device.gatt.connect();
+    let service = await server.getPrimaryService("6e400001-b5a3-f393-e0a9-e50e24dcca9e");
+    let characteristic = await service.getCharacteristic("6e400002-b5a3-f393-e0a9-e50e24dcca9e");
+
+    await characteristic.startNotifications();
+    characteristic.addEventListener("characteristicvaluechanged", event => {
+      let value = new TextDecoder().decode(event.target.value).trim();
+
+      if(value === "1" && lastState === "idle"){
+        // 당김 감지 → 영상 B 실행
+        playVideoB();
+        lastState = "pulled";
+      }
+
+      if(value === "0" && lastState === "pulled"){
+        // 원위치 → idle 상태로 복귀
+        lastState = "idle";
+      }
+    });
+
+    alert("BLE 연결 성공!");
+  }catch(err){
+    console.error("BLE 연결 실패:", err);
+    alert("BLE 연결 실패:"+err);
+  }
+}
+
+// 영상 B 재생 함수
+function playVideoB(){
+  videoA.style.display = "none";
+  videoB.style.display = "block";
+  videoB.currentTime = 0;
+
+  videoB.play().catch(err=>{
+    console.warn("videoB play 실패:", err);
+  });
+
+  videoB.onended = () => {
+    videoB.style.display = "none";
+    videoA.style.display = "block";
+    videoA.play().catch(err=>{
+      console.warn("videoA play 실패:", err);
+    });
+  };
+}
+
+// 버튼 터치/클릭
+connectBtn.addEventListener("click", connectBLE);
+connectBtn.addEventListener("touchstart", connectBLE);
+</script>
+
+</body>
+</html>
